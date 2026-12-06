@@ -61,6 +61,8 @@ Before a release, run an automated check such as [axe](https://www.deque.com/axe
 
 ```
 index.html              The single page: header, tabs, footer, font loading
+privacy.html            Privacy policy (bookends.day/privacy), also linked from the App Store
+support.html            Help and contact (bookends.day/support), also linked from the App Store
 404.html                Friendly "page not found" page (see DEPLOYING.md to turn it on for Workers)
 css/styles.css          All styles, including dark mode and phone layouts
 js/app.js               The whole app, in plain JavaScript with no dependencies
@@ -76,6 +78,8 @@ wrangler.jsonc          Cloudflare Worker config (serves 404.html for missing pa
 .assetsignore           Repo files that aren't served
 robots.txt
 TESTS.md                What to test before a pull request or deploy
+app/                    The iPhone app (Capacitor), built from the website files above
+docs/                   Plans, including docs/mobile-app.md for the iPhone app
 ```
 
 The site has no build step, no framework and no package.json. What's in the repo is what gets served.
@@ -102,9 +106,24 @@ The site is hosted on Cloudflare and connected to this GitHub repo. Every push t
 
 ### Cache busting
 
-`index.html` loads the CSS and JS with a version number, such as `css/styles.css?v=37` and `js/app.js?v=39`. `_headers` tells browsers to cache those files for a year. **Whenever you change `css/styles.css` or `js/app.js`, bump its `?v=` number in `index.html`.** If you don't, returning visitors will keep the old file. `index.html` itself is never cached, so a new number takes effect on the next visit.
+`index.html` loads the CSS and JS with a version number, such as `css/styles.css?v=37` and `js/app.js?v=39`. `_headers` tells browsers to cache those files for a year. **Whenever you change `css/styles.css` or `js/app.js`, bump its `?v=` number in `index.html` (and the stylesheet's in `404.html`, `privacy.html` and `support.html`).** If you don't, returning visitors will keep the old file. `index.html` itself is never cached, so a new number takes effect on the next visit.
 
 `data/affirmations.json` is cached for 5 minutes and doesn't need a version bump.
+
+## The iPhone app
+
+The iPhone app wraps this same website with [Capacitor](https://capacitorjs.com), so there's one codebase. The website never changes for the app: everything app-specific lives in `app/`. See [docs/mobile-app.md](docs/mobile-app.md) for the plan.
+
+You need a Mac with Xcode and Node.js.
+
+```sh
+cd app
+npm install
+npm run sync   # copies the website into app/www (npm run build) and updates the Xcode project
+npm run open   # opens the project in Xcode
+```
+
+Run `npm run sync` again after any change to the website. Never edit files in `app/www`: they're replaced on every sync.
 
 ## Editing affirmations
 

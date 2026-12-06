@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="text-scale" content="scale">
+<title>Privacy | Bookends</title>
+<meta name="description" content="Bookends collects nothing. No accounts, no analytics, no ads. What you write stays on your device.">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#2f6b52">
+<style>
+/* Self-hosted fonts (SIL Open Font License, see fonts/LICENSE-*). */
+@font-face{font-family:"DM Sans";src:url("/fonts/dm-sans.woff2") format("woff2");font-weight:100 1000;font-style:normal;font-display:swap}
+@font-face{font-family:"Fraunces";src:url("/fonts/fraunces-opsz.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+.doc{max-width:44rem;margin:0 auto;padding:calc(24px + env(safe-area-inset-top)) 16px calc(48px + env(safe-area-inset-bottom))}
+.doc-top{display:flex;align-items:center;gap:10px;margin-bottom:18px;text-decoration:none;color:var(--ink)}
+.doc-top svg{width:36px;height:36px}
+.doc-top span{font-family:Fraunces,Georgia,serif;font-size:1.25rem;font-weight:600}
+.doc h1{font-family:Fraunces,Georgia,serif;font-size:clamp(1.7rem,6vw,2.2rem);line-height:1.15;margin:0 0 4px}
+.doc h2{font-family:Fraunces,Georgia,serif;font-size:1.2rem;margin:26px 0 8px}
+.doc p,.doc li{line-height:1.6}
+.doc ul{padding-left:1.2rem}
+.doc li{margin:6px 0}
+.doc .card{padding:18px 20px;margin:16px 0}
+.doc-foot{margin-top:28px;display:flex;flex-wrap:wrap;gap:14px}
+.doc a:not(.btn):not(.doc-top){color:var(--accent)}
+.doc .card p{margin:0}
+</style>
+<!-- Keep the ?v= in step with index.html when you bump it -->
+<link rel="stylesheet" href="/css/styles.css?v=82">
+</head>
+<body>
+<main class="doc">
+  <a class="doc-top" href="/">
+    <svg viewBox="60 50 120 120" aria-hidden="true">
+      <path d="M90 62H70V158H90" fill="none" stroke="var(--morning)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M150 62H170V158H150" fill="none" stroke="var(--night)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M120 80A30 30 0 0 0 120 140Z" fill="var(--morning)"/><path d="M120 80A30 30 0 0 1 120 140Z" fill="var(--night)"/>
+    </svg>
+    <span>Bookends</span>
+  </a>
+
+  <h1>Privacy</h1>
+  <p class="muted">Last updated December 6, 2026</p>
+
+  <div class="card">
+    <p><b>The short version:</b> Bookends doesn't collect anything. There are no accounts, no analytics, no ads and no tracking. What you write stays on your device, and I can't see it.</p>
+  </div>
+
+  <p>This covers the Bookends website (bookends.day) and the Bookends app for iPhone and iPad.</p>
+
+  <h2>What Bookends saves, and where</h2>
+  <p>Bookends saves your check-ins, skills you've tried, your daily log, your badges, your settings, and a private record of when you open it (so History can show how often you came back). All of it stays on your device:</p>
+  <ul>
+    <li><b>On the website,</b> it's saved in your browser's storage on that device. Clearing your browser data deletes it, so download a backup now and then.</li>
+    <li><b>In the app,</b> it's saved in a private file that only Bookends can open, and it's encrypted whenever your device is locked. If iCloud Backup is turned on, the file is included in your device's iCloud backup, which Apple encrypts. That's what lets your entries come along to a new iPhone. I can't access your iCloud backup.</li>
+  </ul>
+  <p>Nothing you write is ever sent to me or anyone else. There's no Bookends server holding your entries.</p>
+
+  <h2>What Bookends doesn't do</h2>
+  <ul>
+    <li>No account, no sign-in and no email address needed.</li>
+    <li>No analytics, ads, tracking or third-party code that reports on you.</li>
+    <li>Nothing is sold, shared or used to build a profile of you.</li>
+    <li>No access to your location, contacts, photos, microphone, camera or the Health app.</li>
+  </ul>
+
+  <h2>App features that use your device</h2>
+  <ul>
+    <li><b>Reminders</b> are scheduled on your device by iOS. There's no push server. Reminders never show anything you've written.</li>
+    <li><b>The Face ID lock</b> is checked by iOS, which only tells Bookends whether it matched. Bookends never sees your face data or your passcode.</li>
+    <li><b>Tips</b> are handled entirely by Apple. I don't receive your name, card or account details, and Bookends doesn't keep a record of who tipped.</li>
+  </ul>
+
+  <h2>Files you choose to share</h2>
+  <p>Backups, the report for your provider and the data file for AI are made on your device, and they only go where you send them. The sensitive parts of your daily log are left out unless you choose to include them. If you give a file to someone else, or upload it to an AI assistant, their privacy practices apply to it from then on.</p>
+
+  <h2>The website</h2>
+  <p>bookends.day is hosted by Cloudflare. Like any web host, Cloudflare handles basic technical details, like your IP address, to deliver the pages and keep the site secure. Bookends doesn't add cookies or analytics, and I don't use those details to identify or track you.</p>
+
+  <h2>Links to other sites</h2>
+  <p>Bookends links to a few outside sites, like GitHub and the sources behind some skills and affirmations. Those sites have their own privacy policies.</p>
+
+  <h2>Deleting your data</h2>
+  <p>Go to <b>Settings → Start over → Delete all entries</b>. Deleting the app also deletes its file. Backups you've downloaded and your device's iCloud backups are separate, so delete those yourself if you want them gone too.</p>
+
+  <h2>Children</h2>
+  <p>Bookends isn't made for children under 13. It doesn't collect information from anyone, at any age.</p>
+
+  <h2>Not medical care</h2>
+  <p>Bookends is a self-care tool. It's not therapy or medical care. If you're in crisis or thinking about hurting yourself, call or text <a href="tel:988">988</a> (Suicide &amp; Crisis Lifeline, US), or call <a href="tel:911">911</a> in an emergency.</p>
+
+  <h2>Changes</h2>
+  <p>If anything here changes, I'll update this page and the date at the top.</p>
+
+  <h2>Questions</h2>
+  <p>Email me at <a href="mailto:support@bookends.day">support@bookends.day</a>.</p>
+
+  <div class="doc-foot">
+    <a class="btn ghost" href="/">Back to Bookends</a>
+    <a class="btn ghost" href="/support">Support</a>
+  </div>
+</main>
+</body>
+</html>

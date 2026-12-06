@@ -108,7 +108,7 @@ const BADGES = [
   {id:"home-screen",  em:"📱", name:"Right at Home",  desc:"Open Bookends from your Home Screen", test:s=>s.homeScreen>=1},
   {id:"share-first",  em:"🤝", name:"In This Together", desc:"Download a summary to share with your provider", test:s=>s.shares>=1},
   {id:"curious-mind", em:"🤖", name:"Curious Mind",    desc:"Download your data to explore it with an AI assistant", test:s=>s.insights>=1},
-  {id:"reminder-set", em:"⏰", name:"Friendly Reminder", desc:"Add a check-in reminder to your calendar", test:s=>s.reminders>=1},
+  {id:"reminder-set", em:"⏰", name:"Friendly Reminder", desc:"Set up a check-in reminder", test:s=>s.reminders>=1},
   {id:"skill-first",  em:"🧰", name:"Toolbox",       desc:"Open a coping skill", test:s=>s.skills>=1},
   {id:"full-picture", em:"🎯", name:"Full Picture",    desc:"Rate every wellness area in one check-in", test:s=>s.allScales>=1},
   {id:"streak-2",     em:"✨", name:"Two in a Row",    desc:"Check in two days in a row", test:s=>s.longest>=2, progress:s=>[s.longest,2]},
@@ -202,6 +202,35 @@ const LocalStore = {
   async list(){ return Object.values(this._read()); },
   async save(e){ const o=this._read(); o[e.key]=e; this._write(o); },
   async remove(k){ const o=this._read(); delete o[k]; this._write(o); },
+};
+
+/* iPhone app storage: one journal file managed by the BookendsStore plugin (app/ios).
+   Read once on launch and kept in memory; each save writes the whole journal, one save at a time.
+   The plugin keeps a safety copy, encrypts the file while the phone is locked, and it's part of the iCloud backup. */
+const NativeStore = {
+  kind:"native", unreadable:false, _o:null, _q:Promise.resolve(),
+  _call(method,opts){ return window.Capacitor.nativePromise("BookendsStore",method,opts||{}); },
+  async _load(){
+    if(this._o) return this._o;
+    const r=await this._call("read");
+    if(r && r.unreadable){ this.unreadable=true; this._o={}; return this._o; }
+    if(r && typeof r.data==="string"){ this._o=LocalStore._parse(r.data); return this._o; }
+    // No journal yet: bring over anything saved in the app's web storage by an earlier version. The old copy stays as it is.
+    let o={}; try{ o=LocalStore._parse(localStorage.getItem(LS_KEY)); }catch(e){ o={}; }
+    this._o=o;
+    if(Object.keys(o).length) await this._persist();
+    return this._o;
+  },
+  _persist(){
+    if(this.unreadable){ const err=new Error("unreadable"); err.code="unreadable"; storageProblem("Bookends couldn't read your saved data, so it won't save over it. Nothing has been deleted."); return Promise.reject(err); }
+    const data=JSON.stringify(this._o);
+    const run=this._q.catch(()=>{}).then(()=>this._call("write",{data}));
+    this._q=run;
+    return run.catch(e=>{ const err=new Error("save failed"); err.code="save_failed"; storageProblem("Couldn't save on this iPhone. Try again, and download a backup in Settings."); throw err; });
+  },
+  async list(){ return Object.values(await this._load()); },
+  async save(e){ const o=await this._load(); o[e.key]=e; await this._persist(); remindersMaybeChanged(e); },
+  async remove(k){ const o=await this._load(); const e=o[k]; delete o[k]; await this._persist(); remindersMaybeChanged(e||{key:k}); },
 };
 /* =========================================================
    4. DATE + STATS HELPERS
@@ -495,7 +524,7 @@ function nextBadgeHint(s,earned){
 function storeNote(){
   const d=lastBackup(), days=d?Math.round((parse(today())-parse(d.slice(0,10)))/864e5):null;
   if(!S.entries.length || (days!==null && days<14)) return "";
-  return `<div class="note warn backup-note">Entries are saved in this browser only. ${d?`Your last backup was ${days} days ago.`:"You haven't downloaded a backup yet."} <button class="linkbtn" id="quickBackup">Download backup</button></div>`;
+  return `<div class="note warn backup-note">${IS_NATIVE?"Entries are saved on this iPhone.":"Entries are saved in this browser only."} ${d?`Your last backup was ${days} days ago.`:"You haven't downloaded a backup yet."} <button class="linkbtn" id="quickBackup">Download backup</button></div>`;
 }
 
 /* =========================================================
@@ -570,6 +599,60 @@ function affirmCardHTML(){
 const AFF_META_KEY="meta_affirmations";
 /* Days a backup was downloaded (for the Safe Keeping badge). Not part of the backup file itself. */
 const BACKUPS_META_KEY="meta_backups";
+/* Running inside the iPhone app (Capacitor) rather than a browser. The Home Screen tips and badge are for the website. */
+const IS_NATIVE=(()=>{ try{ return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); }catch(e){ return false; } })();
+document.documentElement.classList.toggle("native",IS_NATIVE);
+/* App lock (iPhone app only): asks for Face ID, Touch ID or the passcode on launch and after a minute away.
+   The check happens on the phone (the BookendsLock plugin in app/ios); nothing about it is stored or sent anywhere. */
+const LOCK_AFTER_MS=60*1000;
+const LOCK={kind:"Face ID", available:false, locked:false, hiddenAt:0, busy:false, inerted:[], watch:null};
+const lockNative=(method,opts)=>window.Capacitor.nativePromise("BookendsLock",method,opts||{});
+async function lockStatus(){
+  if(!IS_NATIVE) return;
+  try{ const r=await lockNative("status"); LOCK.available=!!r.available; LOCK.kind=r.type==="faceID"?"Face ID":r.type==="touchID"?"Touch ID":"your passcode"; }
+  catch(e){ LOCK.available=false; }
+  const b=document.getElementById("lockGo"); if(b) b.textContent=`Unlock with ${LOCK.kind}`;
+}
+async function lockAuth(reason){
+  if(LOCK.busy) return false; LOCK.busy=true;
+  try{ const r=await lockNative("authenticate",{reason}); return !!(r&&r.ok); }catch(e){ return false; }
+  finally{ LOCK.busy=false; }
+}
+function lockPrefOn(){ // readable before the rest of the data loads, so the lock covers the screen right away
+  if(S.prefs && S.prefs.appLock) return true;
+  try{ return JSON.parse(localStorage.getItem("ir_prefs")||"{}").appLock===true; }catch(e){ return false; }
+}
+function showLock(){
+  if(!IS_NATIVE || LOCK.locked || !lockPrefOn()) return;
+  LOCK.locked=true;
+  const el=document.createElement("div"); el.id="appLock";
+  el.setAttribute("role","dialog"); el.setAttribute("aria-modal","true"); el.setAttribute("aria-labelledby","lockTitle");
+  const mark=document.querySelector("svg.mark")?.cloneNode(true);
+  if(mark){ mark.removeAttribute("role"); mark.removeAttribute("aria-label"); mark.setAttribute("aria-hidden","true"); mark.setAttribute("class","mark lock-mark"); }
+  el.innerHTML=`<div class="lock-in">${mark?mark.outerHTML:""}<h2 id="lockTitle">Bookends is locked</h2>
+    <p class="muted">Your journal stays private until you unlock it.</p>
+    <button class="btn" id="lockGo">Unlock with ${esc(LOCK.kind)}</button></div>`;
+  LOCK.inerted=[...document.body.children].filter(c=>!c.inert); LOCK.inerted.forEach(c=>c.inert=true);
+  document.body.appendChild(el);
+  // pop-ups that open while locked (an affirmation, a badge) stay behind the lock too
+  LOCK.watch=new MutationObserver(ms=>ms.forEach(m=>m.addedNodes.forEach(n=>{ if(n.nodeType===1 && n!==el && !n.inert){ n.inert=true; LOCK.inerted.push(n); } })));
+  LOCK.watch.observe(document.body,{childList:true});
+  el.querySelector("#lockGo").onclick=unlockApp;
+  el.querySelector("#lockGo").focus();
+  unlockApp();
+}
+async function unlockApp(){
+  if(!(await lockAuth("Unlock your journal"))) return;
+  LOCK.watch?.disconnect(); LOCK.watch=null;
+  LOCK.inerted.forEach(c=>c.inert=false); LOCK.inerted=[];
+  document.getElementById("appLock")?.remove(); LOCK.locked=false;
+}
+if(IS_NATIVE){
+  document.addEventListener("visibilitychange",()=>{
+    if(document.visibilityState==="hidden") LOCK.hiddenAt=Date.now();
+    else { if(LOCK.hiddenAt && Date.now()-LOCK.hiddenAt>LOCK_AFTER_MS) showLock(); scheduleReminders(); }
+  });
+}
 /* First day Bookends was opened from the Home Screen (installed web app), for the Right at Home badge. */
 const HOME_META_KEY="meta_homescreen";
 const isHomeScreenApp=()=>{ try{ return navigator.standalone===true || matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches; }catch(e){ return false; } };
@@ -665,6 +748,108 @@ async function setReminder(kind){
   render();
   toast(`${kind==="morning"?"Morning":"Nightly"} reminder downloaded. Open it to add it to your calendar.`);
 }
+/* iPhone app reminders: local notifications scheduled on the phone (the BookendsReminders plugin in app/ios).
+   A week is kept scheduled and rebuilt whenever check-ins, the daily log, windows or reminder settings change,
+   so a reminder never goes off for something already done. The lock screen text never includes anything written.
+   S.reminders also stores { on, date } per kind here (morning, night, log); log has a time like "20:00". */
+const REM_DAYS=7;
+const REM_TEXT={
+  morning:["Good morning. Your intention is waiting. ☀️","A fresh page for a new day. Set your intention when you're ready. 🌅","Morning! What would make today feel good? ☀️","Start the day on purpose: your morning check-in is open. 🌅"],
+  night:["Time to wind down with tonight's reflection. 🌙","How did today go? Your evening check-in is open. 🌙","A few quiet minutes to look back on the day. ✨","Close the day kindly: your reflection is ready. 🌙"],
+  log:["Your daily log is ready when you are. 📓","A minute for your daily log? 📓","Checking in with yourself: your daily log is open. 📓"],
+};
+const remOn=k=>!!(S.reminders?.[k]?.on);
+const remLogTime=()=>{ const t=S.reminders?.log?.time; return /^\d{2}:\d{2}$/.test(t||"")?t:"20:00"; };
+const remCall=(method,opts)=>window.Capacitor.nativePromise("BookendsReminders",method,opts||{});
+let remTimer=null;
+function remindersMaybeChanged(e){
+  if(!IS_NATIVE || !e) return;
+  if(FORMS[e.kind] || e.kind==="log" || [PREFS_KEY,LOG_CFG_KEY,REMINDERS_META_KEY].includes(e.key)){ clearTimeout(remTimer); remTimer=setTimeout(scheduleReminders,300); }
+}
+async function scheduleReminders(){
+  if(!IS_NATIVE) return;
+  const now=new Date(), items=[], clear=[];
+  const done=(k,ds)=>k==="log"?!!S.logs?.[ds]:S.entries.some(e=>e.date===ds&&e.kind===k);
+  for(let i=0;i<REM_DAYS;i++){
+    const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()+i), ds=ymd(d), n=Math.floor(d.getTime()/864e5);
+    const add=(k,h,m)=>{
+      const id=`bk-${k}-${ds}`;
+      if(done(k,ds)){ if(i===0) clear.push(id); return; }
+      const at=new Date(d.getFullYear(),d.getMonth(),d.getDate(),h,m||0); if(at<=now) return;
+      items.push({id, at:at.getTime(), title:"Bookends", body:REM_TEXT[k][n%REM_TEXT[k].length]});
+    };
+    if(remOn("morning")) add("morning",win("morning")[0]);
+    if(remOn("night")) add("night",win("night")[0]);
+    if(remOn("log") && S.prefs.dailyLog!==false && logCfg().setup){ const [h,m]=remLogTime().split(":").map(Number); add("log",h,m); }
+  }
+  try{ await remCall("replace",{items,clear}); }catch(e){}
+}
+function saveReminders(){
+  const doc={key:REMINDERS_META_KEY,kind:"meta",reminders:S.reminders,updatedAt:new Date().toISOString(),v:1};
+  affSaving=affSaving.then(()=>S.store.save(doc)).catch(()=>{});
+}
+async function remAllowed(){ // asks the first time; after that iOS remembers the answer
+  try{
+    let st=(await remCall("permission")).status;
+    if(st==="prompt") st=(await remCall("request")).granted?"granted":"denied";
+    return st==="granted";
+  }catch(e){ return false; }
+}
+async function setNativeReminder(kind,on){
+  if(on && !(await remAllowed())){ toast("Notifications are off for Bookends. Turn them on in your iPhone's Settings → Notifications → Bookends."); render(); return; }
+  const before=earnedBadges(S.entries), prev=S.reminders?.[kind]||{};
+  S.reminders={...(S.reminders||{}), [kind]:{...prev, on, date:prev.date||(on?today():undefined), ...(kind==="log"?{time:remLogTime()}:{hour:win(kind)[0]})}};
+  if(!S.reminders[kind].date) delete S.reminders[kind].date;
+  saveReminders();
+  const after=earnedBadges(S.entries), fresh=badgeList().filter(b=>after[b.id]&&!before[b.id]);
+  if(fresh.length) pendingCelebration.push(...fresh);
+  render();
+  if(on) toast(kind==="log"?`Daily log reminder set for ${remTimeLabel(remLogTime())}.`:`${kind==="morning"?"Morning":"Evening"} reminder set for ${hourLabel(win(kind)[0])}.`);
+}
+const remTimeLabel=t=>{ const [h,m]=t.split(":").map(Number); return new Date(2000,0,1,h,m).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}); };
+function nativeReminderCardHTML(){
+  const row=(k,em,title,desc)=>`<label class="pref" style="border-top:0;padding:4px 2px"><span><b>${em} ${title}</b><span class="small muted">${desc}</span></span><input type="checkbox" class="switch" data-rem="${k}" ${remOn(k)?"checked":""}></label>`;
+  const logReady=LOG.data && S.prefs.dailyLog!==false && logCfg().setup;
+  const times=[]; for(let h=6;h<24;h++) for(const m of [0,30]) times.push(`${String(h).padStart(2,"0")}:${m?"30":"00"}`);
+  return `<div class="card" style="margin-top:14px" id="reminderCard">
+      <h2 style="font-size:1.15rem">Reminders</h2>
+      <p class="small muted">A gentle nudge when each check-in opens, skipped on days you've already done it. Reminders are set up on this iPhone, and the lock screen never shows anything you've written.</p>
+      ${row("morning","🌅","Morning intention",`At ${hourLabel(win("morning")[0])}, when your morning window opens.`)}
+      ${row("night","🌙","Nightly reflection",`At ${hourLabel(win("night")[0])}, when your evening window opens.`)}
+      ${logReady?`${row("log","📓","Daily log",`At ${remTimeLabel(remLogTime())}, if you haven't filled it in yet.`)}
+        ${remOn("log")?`<label class="log-field" style="margin:4px 2px 0"><span class="small">Daily log reminder time</span><select id="remLogTime">${times.map(t=>`<option value="${t}" ${t===remLogTime()?"selected":""}>${remTimeLabel(t)}</option>`).join("")}</select></label>`:""}`:""}
+    </div>`;
+}
+function bindNativeReminders(){
+  document.querySelectorAll("[data-rem]").forEach(x=>x.onchange=()=>setNativeReminder(x.dataset.rem,x.checked));
+  const t=document.getElementById("remLogTime");
+  if(t) t.onchange=()=>{ S.reminders={...S.reminders, log:{...S.reminders.log, time:t.value}}; saveReminders(); render(); toast(`Daily log reminder moved to ${remTimeLabel(t.value)}.`); };
+}
+/* Tip jar (iPhone app only): one-time In-App Purchase tips through the BookendsTips plugin. They unlock nothing,
+   and nothing about them is stored. The website has no tip jar. */
+const TIP_IDS=["day.bookends.app.tip.small","day.bookends.app.tip.medium","day.bookends.app.tip.large"];
+const TIP_ICON={"day.bookends.app.tip.small":"☕","day.bookends.app.tip.medium":"🥐","day.bookends.app.tip.large":"🍽️"};
+let TIPS=null, tipBusy=false;
+const tipCall=(method,opts)=>window.Capacitor.nativePromise("BookendsTips",method,opts||{});
+async function loadTips(){
+  const row=document.getElementById("tipRow"); if(!row) return;
+  try{ if(!TIPS) TIPS=(await tipCall("products",{ids:TIP_IDS})).products||[]; }catch(e){ TIPS=null; }
+  if(!document.getElementById("tipRow")) return;
+  if(!TIPS||!TIPS.length){ row.innerHTML=`<span class="small muted">Tips aren't available right now. Thank you for thinking of it.</span>`; return; }
+  row.innerHTML=TIPS.map(t=>`<button class="btn ghost tip-btn" data-tip="${esc(t.id)}"><span aria-hidden="true">${TIP_ICON[t.id]||"💛"}</span><span>${esc(t.name)}</span><b>${esc(t.price)}</b></button>`).join("");
+  row.querySelectorAll("[data-tip]").forEach(b=>b.onclick=()=>leaveTip(b.dataset.tip));
+}
+async function leaveTip(id){
+  if(tipBusy) return; tipBusy=true;
+  document.querySelectorAll("[data-tip]").forEach(b=>b.disabled=true);
+  let st="failed"; try{ st=(await tipCall("purchase",{id})).status; }catch(e){}
+  tipBusy=false; document.querySelectorAll("[data-tip]").forEach(b=>b.disabled=false);
+  if(st==="purchased") modal(`<div style="font-size:2.4rem;text-align:center" aria-hidden="true">💛</div><h2 style="text-align:center">Thank you</h2>
+    <p style="text-align:center">That means a lot. I hope Bookends keeps being a good place to start and end your days.</p>
+    <div class="actions" style="justify-content:center"><button class="btn" data-close>You're welcome</button></div>`);
+  else if(st==="pending") toast("Your tip is waiting for approval. Thank you!");
+  else if(st==="failed") toast("The tip didn't go through, and you weren't charged. Try again later.");
+}
 function reminderStatus(kind){
   const r=S.reminders?.[kind], a=win(kind)[0];
   if(!r) return `Goes off every day at ${hourLabel(a)}, when the window opens.`;
@@ -759,7 +944,7 @@ function maybeAutoAffirm(){ // once per day, on the first visit, unless turned o
 
 /* ---------- Preferences (kept in this browser) ---------- */
 const PREFS_KEY="meta_prefs";
-const DEFAULT_PREFS={affMode:"popup", colorMode:"standard", skillNudge:true, showWriting:false, dailyLog:true, morningStart:5, morningEnd:12, nightStart:17, nightEnd:24};
+const DEFAULT_PREFS={affMode:"popup", colorMode:"standard", skillNudge:true, showWriting:false, dailyLog:true, appLock:false, morningStart:5, morningEnd:12, nightStart:17, nightEnd:24};
 const AFF_MODES=["off","embedded","popup"];
 function normalizePrefs(p){ // also upgrades the earlier on/off switches
   const out={...DEFAULT_PREFS, ...p};
@@ -769,6 +954,7 @@ function normalizePrefs(p){ // also upgrades the earlier on/off switches
   out.skillNudge = out.skillNudge!==false;
   out.showWriting = out.showWriting===true;
   out.dailyLog = out.dailyLog!==false;
+  out.appLock = out.appLock===true;
   for(const k of ["morningStart","morningEnd","nightStart","nightEnd"]) out[k]=Number.isInteger(+out[k])?+out[k]:DEFAULT_PREFS[k];
   fixWindows(out);
   delete out.affEnabled; delete out.affAuto; return out;
@@ -1004,7 +1190,7 @@ async function saveForm(){
   const entry={key,date:F.date,kind:F.kind,answers,...((prev?.startedAt||!prev)?{startedAt:prev?.startedAt||F.startedAt}:{}),createdAt:prev?.createdAt||now,updatedAt:now,v:1};
   const before=earnedBadges(S.entries);
   try{ await S.store.save(entry); }
-  catch(e){ btn.disabled=false; return toast(e?.code==="quota_exceeded"?"Couldn't save: this browser's storage is full or blocked. Download a backup in Settings.":e?.code==="unreadable"?"Bookends couldn't read your saved data, so it won't save over it. Nothing was changed.":"Couldn't save — check your connection and try again."); }
+  catch(e){ btn.disabled=false; return toast(e?.code==="quota_exceeded"?"Couldn't save: this browser's storage is full or blocked. Download a backup in Settings.":e?.code==="unreadable"?"Bookends couldn't read your saved data, so it won't save over it. Nothing was changed.":e?.code==="save_failed"?"Couldn't save on this iPhone. Try again, and download a backup in Settings.":"Couldn't save — check your connection and try again."); }
   S.entries=S.entries.filter(e=>e.key!==key).concat(entry);
   const after=earnedBadges(S.entries);
   const fresh=badgeList().filter(b=>after[b.id] && !before[b.id]);
@@ -1907,14 +2093,16 @@ function badgesSectionHTML(){
 
 /* ---------- Data (export / import) ---------- */
 /* ---------- About ---------- */
-const ABOUT_SECTIONS=[["about-note","A quick note"],["about-why","Why I made this"],["about-name","Why \"Bookends\"?"],["about-how","How it works"],["about-privacy","Your privacy"],["about-free","Free, on purpose"],["about-providers","For providers"],["about-sharing","Sharing with your provider"],["about-homescreen","Add to Home Screen"],["about-source","Open source"]];
+const ABOUT_SECTIONS=[["about-note","A quick note"],["about-why","Why I made this"],["about-name","Why \"Bookends\"?"],["about-how","How it works"],["about-privacy","Your privacy"],["about-free","Free, on purpose"],["about-providers","For providers"],["about-sharing","Sharing with your provider"],["about-homescreen","Add to Home Screen"],["about-support","Leave a tip"],["about-source","Open source"]];
 function renderAbout(){
-  const privacy = "Your check-ins never leave this device. There's no account and no server storing them, so nobody else can read them, including me. That also means if you clear your browser data, they're gone, so use the <b>Settings</b> tab to download a backup now and then.";
+  const privacy = "Your check-ins never leave this device. There's no account and no server storing them, so nobody else can read them, including me. "+(IS_NATIVE
+    ? "They're saved in a private file on this device, encrypted whenever it's locked, and included in your iCloud backup if that's on. Saving a backup from the <b>Settings</b> tab now and then is still a good idea."
+    : "That also means if you clear your browser data, they're gone, so use the <b>Settings</b> tab to download a backup now and then.");
   const visitsNote=" Bookends also keeps a private record of when you open it, so History can show how often you came back. It's stored alongside your check-ins, included in your backups, and erased by Delete all.";
   $app.innerHTML = `
     <article class="about">
       <nav class="card about-toc" aria-label="On this page"><span class="small muted">On this page</span>
-        <div class="toc-links">${ABOUT_SECTIONS.map(([id,t])=>`<a href="#${id}">${t}</a>`).join("")}</div></nav>
+        <div class="toc-links">${ABOUT_SECTIONS.filter(([id])=>IS_NATIVE?id!=="about-homescreen":id!=="about-support").map(([id,t])=>`<a href="#${id}">${t}</a>`).join("")}</div></nav>
       <section class="card about-care" id="about-note">
         <h2 class="sec">A quick note<a class="anchor" href="#about-note" aria-label="Link to this section">#</a></h2>
         <p>Bookends is a self-care tool. It's not therapy or medical care. If you're having a hard time, please reach out to a professional or someone you trust. In the US, you can call or text <b>988</b> any time to reach the Suicide &amp; Crisis Lifeline.</p>
@@ -1966,7 +2154,7 @@ function renderAbout(){
         <h2 class="sec">For mental health providers<a class="anchor" href="#about-providers" aria-label="Link to this section">#</a></h2>
         <p>If you work with clients and think Bookends could help, please share it. It's free, and there's nothing to sign up for.</p>
         <ul>
-          <li><b>Sharing it is easy:</b> send your clients to <b>bookends.day</b>. It works in any browser on a phone or computer. On a phone, they can <a href="#about-homescreen">add it to their Home Screen</a> so it opens like an app.</li>
+          <li><b>Sharing it is easy:</b> send your clients to <b>bookends.day</b>. It works in any browser on a phone or computer.${IS_NATIVE?"":` On a phone, they can <a href="#about-homescreen">add it to their Home Screen</a> so it opens like an app.`}</li>
           <li><b>It fits their routine:</b> clients can set their own morning and evening check-in windows, and choose how affirmations show up (or turn them off), in <b>Settings</b>.</li>
           <li><b>It's private by design:</b> Bookends doesn't collect or store anyone's check-ins. Entries stay on the client's own device, so there's no account for you to manage and nothing on my end to access.</li>
           <li><b>Clients choose what to share:</b> they can make a printable summary for you anytime (see below).</li>
@@ -2013,12 +2201,20 @@ function renderAbout(){
         <p class="small muted">Opening Bookends from your Home Screen for the first time earns a little badge, too. 📱</p>
       </section>
 
+      ${IS_NATIVE?`<section class="card about-support" id="about-support">
+        <h2 class="sec">Leave a tip<a class="anchor" href="#about-support" aria-label="Link to this section">#</a></h2>
+        <p>Bookends will always be free, with nothing locked. If it's made a difference for you and you'd like to say thanks, you can leave a tip. It helps cover the cost of keeping Bookends going.</p>
+        <div class="tip-row" id="tipRow"><span class="small muted">Loading tips…</span></div>
+        <p class="small muted">Tips are one-time, unlock nothing, and are handled by Apple. Bookends never sees your payment details or keeps a record of who tipped.</p>
+      </section>`:""}
       <section class="card about-source" id="about-source">
         <h2 class="sec">Open source<a class="anchor" href="#about-source" aria-label="Link to this section">#</a></h2>
         <p>Bookends is open source. You can read every line of code, see exactly how your entries are stored, or suggest an idea or report a bug.</p>
         <p><a class="btn ghost src-link" href="https://github.com/mercereau/bookends" target="_blank" rel="noopener">View Bookends on GitHub ↗</a></p>
       </section>
+      <p class="small muted about-legal"><a href="${IS_NATIVE?"https://bookends.day":""}/privacy"${IS_NATIVE?' target="_blank" rel="noopener"':""}>Privacy</a> · <a href="${IS_NATIVE?"https://bookends.day":""}/support"${IS_NATIVE?' target="_blank" rel="noopener"':""}>Support</a></p>
     </article>`;
+  if(IS_NATIVE) loadTips();
 }
 
 /* ---------- Backup export ---------- */
@@ -2042,6 +2238,10 @@ function lastBackupText(){
 }
 /* Save a file with a normal browser download. */
 async function saveFile(filename,data,mime){
+  if(IS_NATIVE){ // the iPhone app can't download: hand the file to the share sheet (Save to Files, iCloud Drive, AirDrop…)
+    try{ const r=await window.Capacitor.nativePromise("BookendsShare","shareFile",{filename,data:String(data),mime}); return !!(r&&r.completed); }
+    catch(e){ toast("Couldn't open the share sheet. Try again."); return false; }
+  }
   try{
     const url=URL.createObjectURL(new Blob([data],{type:mime}));
     const a=Object.assign(document.createElement("a"),{href:url,download:filename}); document.body.appendChild(a); a.click(); a.remove();
@@ -2319,6 +2519,8 @@ function renderSettings(){
           <span class="range"><select id="pNS" aria-label="Night opens">${hourOptions(P.morningEnd,23,P.nightStart)}</select><span class="muted">to</span>
           <select id="pNE" aria-label="Night closes">${hourOptions(P.nightStart+1,Math.min(P.nightStart+8,24),P.nightEnd)}</select></span></div>
       </div>
+      ${IS_NATIVE?`<div class="pref-label" style="margin-top:18px"><b>Privacy</b></div>
+      <label class="pref" style="border-top:0;padding:4px 2px"><span><b>Lock with ${esc(LOCK.kind)}</b><span class="small muted">${LOCK.available?`Asks for ${esc(LOCK.kind)} when you open Bookends and when you come back after a minute away. If it doesn't work, you can use your passcode.`:"Set up a passcode in your iPhone's Settings to use this."}</span></span><input type="checkbox" class="switch" id="pLock" ${P.appLock?"checked":""} ${LOCK.available||P.appLock?"":"disabled"}></label>`:""}
       <div class="pref-label" style="margin-top:18px"><b>Daily affirmations</b><span class="small muted">Choose how they show up.</span></div>
       <div class="choices" role="radiogroup" aria-label="Daily affirmations">
         ${[["off","🚫","Off","No affirmations."],["embedded","📌","On the Today screen","Shown right on the main page."],["popup","🌤️","Pop-up","Opens once a day on your first visit. A small row on the Today screen reopens it."]]
@@ -2334,7 +2536,7 @@ function renderSettings(){
       <div class="pref-label" style="margin-top:18px"><b>Display</b></div>
       <label class="pref" style="border-top:0;padding:4px 2px"><span><b>Color-blind friendly colors</b><span class="small muted">Uses colors that are easier to tell apart with color vision differences, and adds patterns and check marks where color shows meaning.</span></span><input type="checkbox" class="switch" id="pCvd" ${P.colorMode==="cvd"?"checked":""}></label>
     </div>`+`
-    <div class="card" style="margin-top:14px" id="reminderCard">
+    ${IS_NATIVE?nativeReminderCardHTML():`    <div class="card" style="margin-top:14px" id="reminderCard">
       <h2 style="font-size:1.15rem">Reminders</h2>
       <p class="small muted">Add a daily reminder to your calendar app. It goes off when each check-in window opens. Nothing is sent anywhere: you download a calendar file and your phone handles the rest.</p>
       <div class="rem-list">
@@ -2342,7 +2544,7 @@ function renderSettings(){
           <span class="small muted">${reminderStatus(k)}</span></div>`).join("")}
       </div>
       <p class="small muted" style="margin-top:10px">On iPhone, open the downloaded file and tap <b>Add to Calendar</b>. If you change your check-in windows later, set the reminder again.</p>
-    </div>
+    </div>`}
     <div class="card" style="margin-top:14px" id="shareCard">
       <h2 style="font-size:1.15rem">Share or explore your data</h2>
       <p class="small muted">Download your check-ins, skills and visits to share with a therapist or counselor, or to explore with an AI assistant. Nothing is sent anywhere. You download it and decide who sees it.</p>
@@ -2359,15 +2561,16 @@ function renderSettings(){
     </div>
     <div class="card" style="margin-top:14px">
       <h2 style="font-size:1.15rem">Where your entries live</h2>
-      <p class="small muted">Saved in this browser only. Clearing site data or switching devices will lose them, so export a backup now and then.</p>
+      <p class="small muted">${IS_NATIVE?"Saved in a private file on this iPhone, encrypted whenever your phone is locked. If iCloud Backup is on, your entries are included in it, so they come along when you set up a new iPhone. Downloading a backup now and then is still a good idea.":"Saved in this browser only. Clearing site data or switching devices will lose them, so export a backup now and then."}</p>
     </div>
     <div class="card" style="margin-top:14px">
       <h2 style="font-size:1.15rem">Back up</h2>
       <p class="small muted">Save all ${S.entries.length} check-ins${Object.keys(S.affLog).length?` and ${Object.keys(S.affLog).length} days of affirmation history`:""} as a file you can keep somewhere safe and restore below. ${lastBackupText()}</p>
-      <div class="actions" style="justify-content:flex-start"><button class="btn" id="export" ${hasData()?"":"disabled"}>⬇ Download backup</button><button class="btn ghost" id="copy" ${hasData()?"":"disabled"}>Copy JSON</button></div>
+      <div class="actions" style="justify-content:flex-start"><button class="btn" id="export" ${hasData()?"":"disabled"}>${IS_NATIVE?"Save backup…":"⬇ Download backup"}</button><button class="btn ghost" id="copy" ${hasData()?"":"disabled"}>Copy JSON</button></div>
     </div>
     <div class="card" style="margin-top:14px">
       <h2 style="font-size:1.15rem">Restore / import</h2>
+      ${IS_NATIVE?`<p class="small"><b>Moving to an iPad or a new iPhone?</b> On this device, tap <b>Save backup…</b> above and choose <b>Save to Files</b>, then <b>iCloud Drive</b>. On the other device, open Bookends, come back here, tap <b>Choose file…</b> and pick the backup from iCloud Drive.</p>`:""}
       <p class="small muted">Paste a JSON backup. Entries with the same date and type are replaced.</p>
       <textarea id="imp" placeholder='[{"key":"2026-11-20_morning", ...}]' style="min-height:110px;font-family:ui-monospace,monospace;font-size:.8rem"></textarea>
       <div class="actions" style="justify-content:flex-start"><label class="btn ghost" style="cursor:pointer">Choose file…<input type="file" id="impfile" accept=".json,application/json" hidden></label><button class="btn" id="doimp">Import</button></div>
@@ -2399,9 +2602,19 @@ function renderSettings(){
   document.getElementById("pME").onchange=setWin("morningEnd","morning");
   document.getElementById("pNS").onchange=setWin("nightStart","night");
   document.getElementById("pNE").onchange=setWin("nightEnd","night");
-  ["morning","night"].forEach(k=>document.getElementById(`rem-${k}`).onclick=()=>setReminder(k));
+  if(IS_NATIVE) bindNativeReminders();
+  else ["morning","night"].forEach(k=>document.getElementById(`rem-${k}`).onclick=()=>setReminder(k));
   document.getElementById("pWrite").onchange=e=>{ S.prefs.showWriting=e.target.checked; savePrefs(); };
   document.getElementById("pLog").onchange=e=>{ S.prefs.dailyLog=e.target.checked; savePrefs(); };
+  const pLock=document.getElementById("pLock");
+  if(pLock) pLock.onchange=async()=>{ // turning the lock on or off asks first, so someone else can't switch it off
+    const want=pLock.checked; pLock.checked=!want; pLock.disabled=true;
+    const ok=await lockAuth(want?`Turn on the lock for Bookends`:`Turn off the lock for Bookends`);
+    pLock.disabled=false;
+    if(!ok) return toast(want?"The lock wasn't turned on.":"The lock is still on.");
+    S.prefs.appLock=want; savePrefs(); pLock.checked=want;
+    toast(want?`Bookends will ask for ${LOCK.kind}.`:"Lock turned off.");
+  };
   const pls=document.getElementById("pLogSetup"); if(pls) pls.onclick=()=>openLogSetup();
   document.getElementById("pSkill").onchange=e=>{ S.prefs.skillNudge=e.target.checked; savePrefs(); };
   document.getElementById("pCvd").onchange=e=>{
@@ -2530,9 +2743,9 @@ function showWelcome(){
   const mark=document.querySelector("svg.mark")?.cloneNode(true); if(mark){ mark.removeAttribute("role"); mark.removeAttribute("aria-label"); mark.setAttribute("aria-hidden","true"); mark.setAttribute("class","mark welcome-mark"); }
   modal(`${mark?mark.outerHTML:""}<h2>Welcome to Bookends</h2>
     <p>Bookends is a free, private place to start each day with an intention and end it with a reflection. Everything you enter ${where} with no account needed, so nobody else can read it, not even me.</p>
-    ${isHomeScreenApp()?"":`<div class="welcome-home"><b>📱 For the best experience, add Bookends to your Home Screen.</b>
+    ${IS_NATIVE||isHomeScreenApp()?"":`<div class="welcome-home"><b>📱 For the best experience, add Bookends to your Home Screen.</b>
       <span>It opens like an app, one tap away when it's time to check in. ${how}</span></div>`}
-    <div class="actions" style="justify-content:center">${isHomeScreenApp()?"":`<button class="btn ghost" id="wHow">Show me how</button>`}<button class="btn" id="wGo">Get started</button></div>`,
+    <div class="actions" style="justify-content:center">${IS_NATIVE||isHomeScreenApp()?"":`<button class="btn ghost" id="wHow">Show me how</button>`}<button class="btn" id="wGo">Get started</button></div>`,
     el=>{ const start=()=>{ const got=noteStarted(); closeModal(); if(S.view==="today"){ const y=scrollY; render(); scrollTo(0,y); } if(got.length) setTimeout(()=>celebrate(got,computeStats(S.entries)),200); };
       el.querySelector("#wGo").onclick=start;
       const h=el.querySelector("#wHow"); if(h) h.onclick=()=>{ noteStarted(); closeModal(); location.hash="about-homescreen"; setView("about"); setTimeout(scrollToHash,60); };
@@ -2558,9 +2771,10 @@ function confetti(count){
 
 /* ---------- Boot ---------- */
 (async function boot(){
+  if(IS_NATIVE){ showLock(); lockStatus(); }
   countVisit();
   const affReady = Promise.all([loadAffirmations(), loadSuggestions(), loadSkills(), loadDailyLog()]);
-  S.store = LocalStore;
+  S.store = IS_NATIVE ? NativeStore : LocalStore;
   await affReady;
   try{ const all = await S.store.list(); const meta=all.find(e=>e.key===AFF_META_KEY);
     S.affLog = (meta&&meta.days&&typeof meta.days==="object")?{...meta.days}:{};
@@ -2577,7 +2791,7 @@ function confetti(count){
     const sh=all.find(e=>e.key===SHARES_META_KEY); S.shares=Array.isArray(sh?.days)?sh.days.filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)):[];
     const bk=all.find(e=>e.key===BACKUPS_META_KEY); S.backups=Array.isArray(bk?.days)?bk.days.filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)):[];
     const p=all.find(e=>e.key===PREFS_KEY); let lp=null; try{ lp=JSON.parse(localStorage.getItem("ir_prefs")||"null"); }catch(e){}
-    S.prefs=normalizePrefs({...(lp||{}), ...((p&&p.prefs)||{})}); applyColorMode(S.prefs.colorMode); }
+    S.prefs=normalizePrefs({...(lp||{}), ...((p&&p.prefs)||{})}); applyColorMode(S.prefs.colorMode); showLock(); scheduleReminders(); }
   catch(e){ S.entries=[]; toast("Couldn't load your entries — check your connection."); }
   if(/^#about-/.test(location.hash)){ S.view="about"; document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.v==="about")); }
   recordVisit();

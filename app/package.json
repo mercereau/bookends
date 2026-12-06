@@ -1,0 +1,22 @@
+{
+  "name": "bookends-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The Bookends iPhone app, built from the website in the folder above.",
+  "license": "MIT",
+  "scripts": {
+    "build": "sh scripts/copy-web.sh",
+    "sync": "npm run build && npx cap sync ios",
+    "open": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/ios": "^8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  },
+  "overrides": {
+    "tar": "^8.1.3"
+  }
+}
