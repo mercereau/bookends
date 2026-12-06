@@ -124,8 +124,10 @@ textarea:focus{outline:none;border-color:var(--dc,var(--accent))}
 /* ---------- History ---------- */
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
 .cal .h{font-size:.72rem;color:var(--muted);text-align:center}
-.cell{aspect-ratio:1;border-radius:6px;background:var(--line);display:flex;flex-direction:column;overflow:hidden;border:0;padding:0}
-.cell .m,.cell .n{flex:1}
+.cell{aspect-ratio:1;border-radius:6px;background:var(--line);display:flex;flex-direction:column;overflow:hidden;border:0;padding:0;position:relative}
+/* The morning (top) and night (bottom) halves are positioned directly: some iOS versions ignore flexbox inside <button>, which left them with no height */
+.cell .m,.cell .n{position:absolute;left:0;right:0;height:50%}
+.cell .m{top:0} .cell .n{bottom:0}
 .cell .m.on{background:var(--morning)} .cell .n.on{background:var(--night)}
 .cell.future{opacity:.3;cursor:default}
 .cell.today{outline:2px solid var(--accent);outline-offset:1px}
@@ -287,12 +289,13 @@ body.noscroll{overflow:hidden}
 .book{flex:1;max-width:58px;border:0;padding:0;border-radius:5px 5px 2px 2px;overflow:hidden;display:flex;flex-direction:column;position:relative;cursor:pointer;
   background:var(--line);box-shadow:inset -3px 0 0 rgba(0,0,0,.08),inset 3px 0 0 rgba(255,255,255,.18);transition:transform .15s}
 .book:hover{transform:translateY(-3px)}
-.book .b-m,.book .b-n{flex:1;transition:background .2s}
+.book .b-m,.book .b-n{position:absolute;left:0;right:0;height:50%;transition:background .2s}   /* positioned, not flex: see .cell */
+.book .b-m{top:0} .book .b-n{bottom:0}
 .book .b-m.on{background:var(--morning)}
 .book .b-n.on{background:var(--night)}
 .book .b-m.on+.b-n.on{border-top:2px solid rgba(255,255,255,.55)}
-.book:not(.empty)::before{content:"";position:absolute;left:18%;right:18%;top:12%;height:2px;background:rgba(255,255,255,.55);border-radius:1px}
-.book:not(.empty)::after{content:"";position:absolute;left:18%;right:18%;bottom:12%;height:2px;background:rgba(255,255,255,.45);border-radius:1px}
+.book:not(.empty)::before{content:"";position:absolute;z-index:1;left:18%;right:18%;top:12%;height:2px;background:rgba(255,255,255,.55);border-radius:1px}
+.book:not(.empty)::after{content:"";position:absolute;z-index:1;left:18%;right:18%;bottom:12%;height:2px;background:rgba(255,255,255,.45);border-radius:1px}
 .book.empty{background:transparent;border:1.5px dashed var(--line);box-shadow:none;opacity:.9}
 .book.today{outline:2px solid var(--accent);outline-offset:2px}
 .book.today .b-m::after{content:"";position:absolute;top:0;right:22%;width:7px;height:16px;background:var(--accent);clip-path:polygon(0 0,100% 0,100% 100%,50% 75%,0 100%)}
