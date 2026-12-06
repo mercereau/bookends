@@ -1,0 +1,3 @@
+# Built from the website by scripts/copy-web.sh
+www/
+node_modules/
