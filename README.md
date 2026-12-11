@@ -99,7 +99,7 @@ To test with realistic data, go to **Settings → Restore / import** and load a 
 
 The site is hosted on Cloudflare and connected to this GitHub repo. Every push to `main` deploys automatically.
 
-- **Build command:** none
+- **Build command:** none, or `sh scripts/stamp-build.sh js/app.js` to show the commit hash at the bottom of About
 - **Output directory:** `/` (the repo root)
 
 **Want to run your own copy?** [DEPLOYING.md](DEPLOYING.md) walks through forking the repo, connecting it to Cloudflare and adding your own domain.
@@ -124,6 +124,8 @@ npm run open   # opens the project in Xcode
 ```
 
 Run `npm run sync` again after any change to the website. Never edit files in `app/www`: they're replaced on every sync.
+
+[app/README.md](app/README.md) covers the rest: how the app differs from the website, its native plugins, testing, and releasing updates.
 
 ## Editing affirmations
 

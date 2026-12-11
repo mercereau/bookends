@@ -405,6 +405,7 @@ function scrollToHash(){
 window.addEventListener("hashchange",scrollToHash);
 function setView(v){ if(v!=="about" && /^#about-/.test(location.hash)){ try{ history.replaceState(null,"",location.pathname+location.search); }catch(e){} }
   if(v==="badges") return showBadges();
+  if(v!=="history") S.entryDay=null;
   S.view=v; S.form=null; document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.v===v)); render(); window.scrollTo(0,0); }
 document.getElementById("tabs").addEventListener("click",e=>{ const b=e.target.closest("button"); if(b) setView(b.dataset.v); });
 
@@ -1900,8 +1901,9 @@ function renderHistory(){
     ${badgesSectionHTML()}
     <div class="section-title"><h2>Trends</h2><span class="small muted">last 30 days · 1–5</span></div>
     <div class="card">${trendsHTML()}</div>
-    <div class="section-title"><h2>Entries</h2><span class="small muted">${days.length} day${days.length===1?"":"s"}</span></div>
-    <div>${days.length?days.slice(0,60).map(dayEntryHTML).join(""):`<div class="card muted">No entries yet. Your first check-in will show up here.</div>`}</div>
+    ${logTrendsSectionHTML()}
+    <div class="section-title"><h2>Entries</h2><span class="small muted">${days.length?"Swipe or use the arrows":""}</span></div>
+    <div id="entryPager">${entryPagerHTML(days)}</div>
   `;
   document.getElementById("prev").onclick=()=>{S.cal=new Date(y,mo-1,1);render();};
   document.getElementById("next").onclick=()=>{S.cal=new Date(y,mo+1,1);render();};
@@ -1910,10 +1912,61 @@ function renderHistory(){
   $app.querySelectorAll(".day-detail [data-open-k]").forEach(b=>b.onclick=()=>openForm(b.dataset.openK,S.histDay));
   const ba=document.getElementById("badgesAll"); if(ba) ba.onclick=()=>{ S.badgesAll=!S.badgesAll; const y=scrollY; render(); scrollTo(0,y); document.getElementById("badgesAll")?.focus(); };
   focusBadgeAfterRender();
-  $app.querySelectorAll(".entry[data-k]").forEach(b=>b.onclick=()=>{const e=S.entries.find(x=>x.key===b.dataset.k); openForm(e.kind,e.date);});
   $app.querySelectorAll(".bd-row").forEach(b=>b.onclick=()=>showBadges(b.dataset.badge));
-  $app.querySelectorAll("[data-log-open]").forEach(b=>b.onclick=()=>openLog(b.dataset.logOpen));
-  $app.querySelectorAll("[data-day-open]").forEach(b=>b.onclick=()=>{ S.histDay=b.dataset.dayOpen; render(); document.getElementById("dayDetail")?.scrollIntoView({behavior:"smooth",block:"start"}); });
+  bindHistoryRows($app);
+  bindEntryPager(days);
+}
+function bindHistoryRows(root){
+  root.querySelectorAll(".entry-row[data-k]").forEach(b=>b.onclick=()=>{const e=S.entries.find(x=>x.key===b.dataset.k); if(e) openForm(e.kind,e.date);});
+  root.querySelectorAll("[data-log-open]").forEach(b=>b.onclick=()=>openLog(b.dataset.logOpen));
+  root.querySelectorAll("[data-day-open]").forEach(b=>b.onclick=()=>{ S.histDay=b.dataset.dayOpen; render(); document.getElementById("dayDetail")?.scrollIntoView({behavior:"smooth",block:"start"}); });
+}
+/* Entries, one day at a time. Days run oldest (left) to newest (right): swipe right or tap ← for an older day. */
+function entryPagerIndex(days){ const i=S.entryDay?days.indexOf(S.entryDay):0; return i<0?0:i; }
+function entryPagerHTML(days){
+  if(!days.length) return `<div class="card muted">No entries yet. Your first check-in will show up here.</div>`;
+  const i=entryPagerIndex(days), n=days.length;
+  return `<div class="pager-view"><div class="pager-slide">${dayEntryHTML(days[i])}</div></div>
+    <div class="pager-nav"><button class="back" data-pg="1" ${i>=n-1?"disabled":""} aria-label="Older day">← Older</button>
+      <span class="small muted" aria-live="polite">${n-i} of ${n}</span>
+      <button class="back" data-pg="-1" ${i===0?"disabled":""} aria-label="Newer day">Newer →</button></div>`;
+}
+function bindEntryPager(days){
+  const box=document.getElementById("entryPager"); if(!box||!days.length) return;
+  const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let busy=false;
+  const wire=()=>{ bindHistoryRows(box); box.querySelectorAll("[data-pg]").forEach(b=>b.onclick=()=>go(+b.dataset.pg)); };
+  // dir +1 = older (slides in from the left), -1 = newer (from the right)
+  const go=dir=>{
+    const i=entryPagerIndex(days), j=i+dir, slide=box.querySelector(".pager-slide");
+    if(busy||j<0||j>=days.length){ if(slide){ slide.style.transition="transform .2s"; slide.style.transform=""; } return; }
+    S.entryDay=days[j];
+    const swap=()=>{ const hadFocus=box.contains(document.activeElement)&&document.activeElement.dataset.pg;
+      box.innerHTML=entryPagerHTML(days); wire();
+      if(hadFocus) (box.querySelector(`[data-pg="${hadFocus}"]:not(:disabled)`)||box.querySelector("[data-pg]:not(:disabled)"))?.focus();
+      if(still) return;
+      const ns=box.querySelector(".pager-slide"); ns.style.transition="none"; ns.style.transform=`translateX(${-dir*40}%)`; ns.style.opacity="0";
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{ ns.style.transition="transform .22s ease-out, opacity .22s"; ns.style.transform=""; ns.style.opacity=""; }));
+    };
+    if(still||!slide) return swap();
+    busy=true; slide.style.transition="transform .16s ease-in, opacity .16s"; slide.style.transform=`translateX(${dir*60}%)`; slide.style.opacity="0";
+    setTimeout(()=>{ busy=false; swap(); },160);
+  };
+  wire();
+  // Swipe: follow the finger sideways, let vertical moves scroll the page
+  let x0=null, y0=0, dx=0, horiz=null, swiped=false;
+  box.addEventListener("touchstart",e=>{ if(e.touches.length!==1||busy) return; x0=e.touches[0].clientX; y0=e.touches[0].clientY; dx=0; horiz=null; },{passive:true});
+  box.addEventListener("touchmove",e=>{ if(x0===null) return; const t=e.touches[0]; dx=t.clientX-x0; const dy=t.clientY-y0;
+    if(horiz===null && (Math.abs(dx)>8||Math.abs(dy)>8)) horiz=Math.abs(dx)>Math.abs(dy)*1.2;
+    if(horiz && !still){ const s=box.querySelector(".pager-slide"), i=entryPagerIndex(days), edge=(dx>0&&i>=days.length-1)||(dx<0&&i===0);
+      if(s){ s.style.transition="none"; s.style.transform=`translateX(${edge?dx/4:dx}px)`; } } },{passive:true});
+  box.addEventListener("touchend",()=>{ if(x0===null) return; const far=horiz&&Math.abs(dx)>50; x0=null;
+    if(far){ swiped=true; setTimeout(()=>swiped=false,350); go(dx>0?1:-1); }
+    else if(horiz){ const s=box.querySelector(".pager-slide"); if(s){ s.style.transition="transform .2s"; s.style.transform=""; } } });
+  box.addEventListener("touchcancel",()=>{ x0=null; const s=box.querySelector(".pager-slide"); if(s){ s.style.transition="transform .2s"; s.style.transform=""; } });
+  box.addEventListener("click",e=>{ if(swiped){ e.stopPropagation(); e.preventDefault(); } },true);
+  box.addEventListener("keydown",e=>{ if(e.target.closest("input,textarea,select")) return;
+    if(e.key==="ArrowLeft"){ e.preventDefault(); go(1); } else if(e.key==="ArrowRight"){ e.preventDefault(); go(-1); } });
 }
 /* Entries grouped by day: check-ins and skills, in the order they happened, with times */
 function historyDays(){
@@ -1953,6 +2006,37 @@ function trendsHTML(){
     const avg=all.length?(all.reduce((a,b)=>a+b,0)/all.length).toFixed(1):"–";
     return `<div class="trend${R.cls}"><span>${R.icon} ${R.label}</span><svg viewBox="0 0 100 32" preserveAspectRatio="none">${m.svg}${n.svg}</svg><b style="text-align:right">${avg}</b></div>`;
   }).join("") + `<div class="legend"><span><i style="background:var(--morning)"></i>Morning</span><span><i class="lg-n" style="background:var(--night)"></i>Night</span></div>`;
+}
+/* Daily log trends: one small chart per measurement, last 30 days. Only measurements with something logged show up. */
+function sparkSVG(vals,min,max,color){
+  const pts=vals.map((v,i)=>v==null?null:[(i/(vals.length-1)*100).toFixed(1),(30-(Math.min(max,Math.max(min,v))-min)/(max-min)*26-2).toFixed(1)]).filter(Boolean);
+  if(!pts.length) return "";
+  return `<polyline fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${pts.map(p=>p.join(",")).join(" ")}"/>`+pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="1.4" fill="${color}"/>`).join("");
+}
+function logTrendRows(days){
+  const groups=[], num=v=>v===undefined||v===null||v===""||isNaN(+v)?null:+v;
+  const series=get=>days.map(d=>{ const lg=getLog(d); return lg?num(get(lg.answers)):null; });
+  for(const sec of LOG.data?.sections||[]){
+    const rows=[];
+    if(sec.items) sec.items.forEach(it=>rows.push({label:it.label,lock:!!it.sensitive,hint:it.reversed?"higher is better":"",vals:series(a=>a[it.id]),min:0,max:it.scale||5,fmt:v=>v.toFixed(1)}));
+    else if(sec.type==="targets"){ const ids=new Set(logCfg().targets.map(t=>t.id)); days.forEach(d=>Object.keys(getLog(d)?.answers.targets||{}).forEach(id=>ids.add(id)));
+      ids.forEach(id=>{ const nm=logCfg().targets.find(t=>t.id===id)?.name||days.map(d=>getLog(d)?.answers.targets?.[id]?.name).find(Boolean)||"Target behavior";
+        rows.push({label:nm,hint:"urge",vals:series(a=>a.targets?.[id]?.urge),min:0,max:5,fmt:v=>v.toFixed(1)}); }); }
+    else if(sec.type==="sleep") rows.push({label:"Hours of sleep",hint:"",vals:series(a=>a.sleep_hours),min:0,max:12,fmt:v=>`${v.toFixed(1)}h`});
+    else if(sec.type==="substance") rows.push({label:"Urge to use",hint:"",vals:series(a=>a.substance_urge),min:0,max:5,fmt:v=>v.toFixed(1)});
+    const shown=rows.filter(r=>r.vals.some(v=>v!=null));
+    if(shown.length) groups.push({sec,rows:shown});
+  }
+  return groups;
+}
+function logTrendsSectionHTML(){
+  if(!LOG.data || !Object.keys(S.logs).length) return "";
+  const t=today(), days=[...Array(30)].map((_,i)=>addDays(t,i-29)), groups=logTrendRows(days);
+  const body=groups.length?groups.map(g=>`<div class="lt-group"><h3>${esc(g.sec.title)}${g.sec.sensitive?' <span class="small muted" title="Sensitive">🔒</span>':""}</h3>
+    ${g.rows.map(r=>{ const v=r.vals.filter(x=>x!=null), avg=v.reduce((a,b)=>a+b,0)/v.length;
+      return `<div class="trend"><span>${esc(r.label)}${r.lock?' <span title="Sensitive">🔒</span>':""}${r.hint?`<span class="lt-hint small muted">${esc(r.hint)}</span>`:""}</span><svg viewBox="0 0 100 32" preserveAspectRatio="none" role="img" aria-label="${esc(r.label)}, average ${r.fmt(avg)} over ${v.length} day${v.length===1?"":"s"}">${sparkSVG(r.vals,r.min,r.max,"var(--logc)")}</svg><b style="text-align:right">${r.fmt(avg)}</b></div>`; }).join("")}</div>`).join("")
+    :`<div class="muted small">Nothing logged in the last 30 days.</div>`;
+  return `<div class="section-title"><h2>Daily log trends</h2><span class="small muted">last 30 days · 0–5</span></div><div class="card log-trends">${body}</div>`;
 }
 /* ---------- Day view: the day's highlights and notes ---------- */
 const NOTE_BONUS=1.5; // a section with a written note outranks the same score without one
@@ -2168,7 +2252,7 @@ function renderAbout(){
         <ol>
           <li>Go to <b>Settings</b> and find <b>Share or explore your data</b>.</li>
           <li>Pick a time period (7, 14, 30, or 90 days) and choose whether to include your written notes or just your ratings.</li>
-          <li>Tap <b>Report for my provider</b> for a simple page with charts you can open, print, or save as a PDF. If your provider would rather have the raw data, tap <b>Data for AI or my provider</b> instead. The same file can be uploaded to an AI assistant to help you spot patterns, though AI is never a substitute for your provider.</li>
+          <li>Tap <b>Report for my provider</b> for a PDF with charts you can print, save, or share. If your provider would rather have the raw data, tap <b>Data for AI or my provider</b> instead. The same file can be uploaded to an AI assistant to help you spot patterns, though AI is never a substitute for your provider.</li>
           <li>Share it the way you and your provider prefer: show it during a session, bring a printed copy, or upload it through your provider's secure patient portal.</li>
         </ol>
         <p class="small muted">Tip: regular email and text messages aren't very private. If your provider has a secure portal, use that instead. You can also just open <b>History</b> together and walk through a day.</p>
@@ -2212,9 +2296,24 @@ function renderAbout(){
         <p>Bookends is open source. You can read every line of code, see exactly how your entries are stored, or suggest an idea or report a bug.</p>
         <p><a class="btn ghost src-link" href="https://github.com/mercereau/bookends" target="_blank" rel="noopener">View Bookends on GitHub ↗</a></p>
       </section>
+      <p class="about-version" id="aboutVer">${esc(versionText())}</p>
       <p class="small muted about-legal"><a href="${IS_NATIVE?"https://bookends.day":""}/privacy"${IS_NATIVE?' target="_blank" rel="noopener"':""}>Privacy</a> · <a href="${IS_NATIVE?"https://bookends.day":""}/support"${IS_NATIVE?' target="_blank" rel="noopener"':""}>Support</a></p>
     </article>`;
   if(IS_NATIVE) loadTips();
+  loadVersion();
+}
+/* Version and build at the bottom of About: the release number plus the commit it was built from.
+   scripts/stamp-build.sh fills in BUILD_HASH when the app is built (and on the website, if Cloudflare runs it). */
+const WEB_VERSION="1.0.1";
+const BUILD_HASH="";
+let APP_VER=null;
+function versionText(){
+  const v=IS_NATIVE?APP_VER?.version:WEB_VERSION;
+  return v?`v${v}${BUILD_HASH?"-"+BUILD_HASH:""}`:"";
+}
+async function loadVersion(){
+  if(!IS_NATIVE||APP_VER) return;
+  try{ const r=await window.Capacitor.nativePromise("BookendsInfo","info",{}); if(r&&r.version){ APP_VER={version:r.version}; const el=document.getElementById("aboutVer"); if(el) el.textContent=versionText(); } }catch(e){}
 }
 
 /* ---------- Backup export ---------- */
@@ -2314,6 +2413,22 @@ function providerSummaryHTML(days, withNotes){
       <text x="${px}" y="${TH-2}" font-size="9.5" fill="${MUTED}">${e2(short(start))}</text><text x="${TW-8}" y="${TH-2}" font-size="9.5" fill="${MUTED}" text-anchor="end">${e2(short(end))}</text>
     </svg></figure>`).join("");
 
+  // 3b) Daily log trends: one small chart per measurement. Sensitive parts only when the person chose to include them.
+  const LC="#6a5acd";
+  const logGroups=Object.keys(S.logs).some(d=>d>=start&&d<=end)?logTrendRows(range).filter(g=>EXPORT_SENS||!g.sec.sensitive)
+    .map(g=>({...g,rows:g.rows.filter(r=>EXPORT_SENS||!r.lock)})).filter(g=>g.rows.length):[];
+  const logChart=r=>{ const lty=v=>py+(r.max-Math.min(r.max,Math.max(r.min,v)))/(r.max-r.min)*(TH-py-18), mid=(r.min+r.max)/2;
+    const pts=r.vals.map((v,i)=>v==null?null:[tx(i),lty(v)]).filter(Boolean), have=r.vals.filter(v=>v!=null), avg=have.reduce((a,b)=>a+b,0)/have.length;
+    return `<figure class="trend"><figcaption>${e2(r.label)}${r.hint?` <span class="meta">(${e2(r.hint)})</span>`:""} <span class="meta">· avg ${e2(r.fmt(avg))} · ${have.length} day${have.length===1?"":"s"}</span></figcaption>
+    <svg viewBox="0 0 ${TW} ${TH}" width="100%" role="img" aria-label="${e2(r.label)} over time">
+      ${[r.min,mid,r.max].map(t=>`<line x1="${px}" x2="${TW-8}" y1="${lty(t)}" y2="${lty(t)}" stroke="${GRID}" ${t===mid?'stroke-dasharray="3 3"':""}/><text x="${px-6}" y="${lty(t)+4}" font-size="10" fill="${MUTED}" text-anchor="end">${t}${r.max===12&&t===12?"+":""}</text>`).join("")}
+      ${pts.length?`<polyline fill="none" stroke="${LC}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(p=>p.join(",")).join(" ")}"/>`+pts.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="2.6" fill="${LC}"/>`).join(""):""}
+      <text x="${px}" y="${TH-2}" font-size="9.5" fill="${MUTED}">${e2(short(start))}</text><text x="${TW-8}" y="${TH-2}" font-size="9.5" fill="${MUTED}" text-anchor="end">${e2(short(end))}</text>
+    </svg></figure>`; };
+  const logTrends=logGroups.length?`<h2>Daily log trends</h2>
+    <p class="meta" style="margin:0 0 6px">Daily log ratings run from 0 (none) to 5 (most intense), except where marked "higher is better". Sleep is in hours.${EXPORT_SENS?"":" Sensitive sections were left out by choice."}</p>
+    ${logGroups.map(g=>`<h3>${e2(g.sec.title)}</h3><div class="trends">${g.rows.map(logChart).join("")}</div>`).join("")}`:"";
+
   // 4) Day by day with a five-block meter for each rating
   const meter=(r,col)=>`<span class="meter" title="${r} of 5">${[1,2,3,4,5].map(i=>`<i style="background:${i<=r?col:"#eee"}"></i>`).join("")}</span>`;
   const dayBlocks=[...dates].reverse().map(d=>{
@@ -2345,7 +2460,8 @@ h4{font-size:.85rem;margin:8px 0 4px;color:${MUTED};text-transform:uppercase;let
 table{border-collapse:collapse;width:100%;margin-bottom:6px}td{border-top:1px solid #eee;padding:5px 6px;vertical-align:top}td.a{width:120px;font-weight:600}td.r{width:96px}
 .meter{display:inline-flex;gap:2px;vertical-align:middle}.meter i{width:14px;height:10px;border-radius:2px;display:inline-block}
 @media(max-width:560px){.trends{grid-template-columns:1fr}}
-@media print{.note{border:1px solid #ccc}section,figure{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>
+@page{margin:0.5in}
+@media print{body{max-width:none;margin:0;padding:0;font-size:13px}.note{border:1px solid #ccc}section,figure,table tr{break-inside:avoid}h2,h3,h4{break-after:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>
 <h1>Bookends check-in summary</h1>
 <div class="meta">${e2(fmtDate(start))} to ${e2(fmtDate(end))} (${days} days) · created ${e2(new Date().toLocaleString())}</div>
 <div class="note">Shared by the person who wrote it. Bookends doesn't send or store this summary anywhere. Ratings are on a 1 to 5 scale, where 5 is the most positive end of each scale.${withNotes?"":" Written notes were left out by choice."}</div>
@@ -2356,6 +2472,7 @@ ${strip}
 ${totalVisits?`<p class="meta" style="margin:6px 0 0">Opened Bookends on ${visitDays.length} of ${days} days (${totalVisits} visit${totalVisits===1?"":"s"} in total)</p>`:""}
 <h2>Average by wellness area</h2>${bars}
 <h2>Trends over time</h2><div class="trends">${trends}</div>
+${logTrends}
 ${uses.length?`<h2>Coping skills</h2><p style="margin:0 0 6px">Used ${uses.length} time${uses.length===1?"":"s"} in this period. After each one, the person was asked whether it helped.</p>
 <table><tr><td class="a"><b>Skill</b></td><td><b>Group</b></td><td><b>Used</b></td><td><b>Helped</b></td><td><b>A little</b></td><td><b>Didn't help</b></td></tr>${skillSummary(uses).map(x=>`<tr><td class="a">${e2(x.name)}</td><td>${e2(x.group)}</td><td>${x.used}</td><td>${x.helped}</td><td>${x.helpedALittle}</td><td>${x.didNotHelp}</td></tr>`).join("")}</table>`:""}
 <h2>Day by day</h2>${dayBlocks||"<p>No check-ins in this range.</p>"}
@@ -2486,10 +2603,31 @@ async function downloadInsights(days,withNotes){
   const ok=await saveFile(`bookends-data-${today()}.md`, await insightsMarkdown(days,withNotes), "text/markdown");
   if(ok && !noteInsights()) toast("Saved. You decide who sees it.");
 }
+/* The provider report as a PDF. The app makes the PDF itself and opens the share sheet.
+   On the website, the browser's print window opens with the report, where "Save as PDF" is one of the choices. */
 async function downloadProviderSummary(days,withNotes){
   if(!S.entries.length && !Object.keys(S.logs).length) return toast("No check-ins to share yet.");
-  const ok=await saveFile(`bookends-summary-${today()}.html`, providerSummaryHTML(days,withNotes), "text/html");
-  if(ok && !noteShare()) toast("Summary saved. You decide who sees it.");
+  const html=providerSummaryHTML(days,withNotes), name=`bookends-summary-${today()}`;
+  if(IS_NATIVE){
+    let r; try{ r=await window.Capacitor.nativePromise("BookendsShare","sharePDF",{filename:name+".pdf",html,title:"Bookends check-in summary"}); }
+    catch(e){ return toast("Couldn't make the PDF. Try again."); }
+    if(r&&r.completed && !noteShare()) toast("Summary saved. You decide who sees it.");
+    return;
+  }
+  if(printReport(html)){ if(!noteShare()) toast("Choose Save as PDF to keep a copy. You decide who sees it."); return; }
+  // No print window here (rare): save the page instead, which can be opened and printed later
+  if(await saveFile(name+".html",html,"text/html") && !noteShare()) toast("Summary saved. You decide who sees it.");
+}
+function printReport(html){
+  try{
+    document.getElementById("printFrame")?.remove();
+    const f=document.createElement("iframe");
+    f.id="printFrame"; f.title="Report for printing"; f.setAttribute("aria-hidden","true"); f.tabIndex=-1;
+    f.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none";
+    f.onload=()=>{ try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){ toast("Printing isn't available here."); } setTimeout(()=>f.remove(),60000); };
+    f.srcdoc=html; document.body.appendChild(f);
+    return "srcdoc" in f;
+  }catch(e){ return false; }
 }
 
 async function downloadBackup(){
@@ -2556,8 +2694,8 @@ function renderSettings(){
       <div class="share-note"><b>Before you share</b>
         <span>These files include everything from the time period, including your notes if that's on. Once you upload a file to an AI service or a patient portal, that service's privacy terms apply, not Bookends'. You might want to remove other people's names first.</span>
         <span><b>AI is not a substitute for a trained mental health clinician.</b> Use it to notice patterns, and bring anything important to a therapist, counselor, or doctor.</span></div>
-      <div class="actions" style="justify-content:flex-start"><button class="btn" id="shGo" ${S.entries.length?"":"disabled"}>⬇ Report for my provider</button><button class="btn ghost" id="shAI" ${S.entries.length||Object.keys(S.skillLog).length?"":"disabled"}>🤖 Data for AI or my provider</button></div>
-      <p class="small muted" style="margin-top:8px">The <b>report</b> is a page with charts that's easy to read and print. The <b>data file</b> has the same information as structured data, plus instructions that tell an AI assistant how to read it and how to talk with you about it. Providers' tools can read it too.</p>
+      <div class="actions" style="justify-content:flex-start"><button class="btn" id="shGo" ${S.entries.length?"":"disabled"}>⬇ Report for my provider (PDF)</button><button class="btn ghost" id="shAI" ${S.entries.length||Object.keys(S.skillLog).length?"":"disabled"}>🤖 Data for AI or my provider</button></div>
+      <p class="small muted" style="margin-top:8px">The <b>report</b> is a PDF with charts that's easy to read, print, or upload to a patient portal.${IS_NATIVE?"":" Your browser's print window opens; choose <b>Save as PDF</b>."} The <b>data file</b> has the same information as structured data, plus instructions that tell an AI assistant how to read it and how to talk with you about it. Providers' tools can read it too.</p>
     </div>
     <div class="card" style="margin-top:14px">
       <h2 style="font-size:1.15rem">Where your entries live</h2>

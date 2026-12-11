@@ -5,14 +5,14 @@
   --wood:#b98a5e; --wood-dark:#8f6440;
   --bg:#f6f1e9; --card:#fffdf9; --ink:#23302a; --muted:#58625d; --line:#e6ddd0;
   --accent:#2f6b52; --accent-soft:#e3efe8; --morning:#d98b3a; --morning-soft:#fbeedd;
-  --night:#4a5b9b; --night-soft:#e6e9f6; --gold:#c99a2e; --danger:#b4493c;
+  --night:#4a5b9b; --night-soft:#e6e9f6; --gold:#c99a2e; --danger:#b4493c; --logc:#6a5acd;
   --radius:16px; --shadow:0 1px 2px rgba(35,48,42,.06),0 4px 16px rgba(35,48,42,.06);
 }
 @media (prefers-color-scheme:dark){:root{
   --wood:#7a5a3c; --wood-dark:#553d28;
   --bg:#151a18; --card:#1e2522; --ink:#e9ece8; --muted:#9aa5a0; --line:#2e3833;
   --accent:#6fc19a; --accent-soft:#22362d; --morning:#f0a85a; --morning-soft:#3a2c1c;
-  --night:#9aaaf0; --night-soft:#252b45; --gold:#e6bd55; --danger:#e07a6c;
+  --night:#9aaaf0; --night-soft:#252b45; --gold:#e6bd55; --danger:#e07a6c; --logc:#b3a6f5;
   --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25);
 }}
 *{box-sizing:border-box}
@@ -733,5 +733,19 @@ html.native #about-homescreen{display:none}
 .tip-row{display:grid;gap:8px;margin:4px 0 10px;max-width:420px}
 .tip-row .tip-btn{display:flex;align-items:center;gap:8px;width:100%;text-align:left}
 .tip-row .tip-btn b{margin-left:auto}
+.about-version{text-align:center;margin:18px 0 0;font-size:.75rem;font-weight:300;color:var(--muted);opacity:.5;letter-spacing:.02em}
+.about-version:empty{display:none}
 .about-legal{text-align:center;margin:18px 0 4px}
 .about-legal a{color:inherit}
+.about-version+.about-legal{margin-top:6px}
+
+/* History: entries one day at a time, and daily log trends */
+.pager-view{overflow:hidden;touch-action:pan-y;margin:0 -4px;padding:0 4px}
+.pager-slide{will-change:transform}
+.pager-slide .day-entry{margin-bottom:0}
+.pager-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
+.pager-nav .back:disabled{opacity:.4;cursor:default}
+.log-trends .lt-group+.lt-group{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.log-trends h3{font-size:.95rem;margin:0 0 2px}
+.lt-hint{display:block;font-weight:400;font-size:.75rem}
+@media (max-width:420px){.trend{grid-template-columns:118px 1fr 40px;gap:8px}}

@@ -9,5 +9,6 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(BookendsSharePlugin())
         bridge?.registerPluginInstance(BookendsRemindersPlugin())
         bridge?.registerPluginInstance(BookendsTipsPlugin())
+        bridge?.registerPluginInstance(BookendsInfoPlugin())
     }
 }

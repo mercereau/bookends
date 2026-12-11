@@ -40,7 +40,7 @@ You can edit these right on GitHub (open a file and click the pencil icon) or in
 6. Select the repo and set:
    - **Project name:** `bookends`, or any name you like. It becomes part of your free address.
    - **Production branch:** `main`
-   - **Build command:** leave it **empty**
+   - **Build command:** leave it **empty**, or use `sh scripts/stamp-build.sh js/app.js` to show the commit hash next to the version at the bottom of About
    - **Build output directory:** `/`, or leave it empty if you're on the Workers screen
 7. Click **Save and Deploy**.
 
