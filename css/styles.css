@@ -5,14 +5,14 @@
   --wood:#b98a5e; --wood-dark:#8f6440;
   --bg:#f6f1e9; --card:#fffdf9; --ink:#23302a; --muted:#58625d; --line:#e6ddd0;
   --accent:#2f6b52; --accent-soft:#e3efe8; --morning:#d98b3a; --morning-soft:#fbeedd;
-  --night:#4a5b9b; --night-soft:#e6e9f6; --gold:#c99a2e; --danger:#b4493c;
+  --night:#4a5b9b; --night-soft:#e6e9f6; --gold:#c99a2e; --danger:#b4493c; --logc:#6a5acd;
   --radius:16px; --shadow:0 1px 2px rgba(35,48,42,.06),0 4px 16px rgba(35,48,42,.06);
 }
 @media (prefers-color-scheme:dark){:root{
   --wood:#7a5a3c; --wood-dark:#553d28;
   --bg:#151a18; --card:#1e2522; --ink:#e9ece8; --muted:#9aa5a0; --line:#2e3833;
   --accent:#6fc19a; --accent-soft:#22362d; --morning:#f0a85a; --morning-soft:#3a2c1c;
-  --night:#9aaaf0; --night-soft:#252b45; --gold:#e6bd55; --danger:#e07a6c;
+  --night:#9aaaf0; --night-soft:#252b45; --gold:#e6bd55; --danger:#e07a6c; --logc:#b3a6f5;
   --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25);
 }}
 *{box-sizing:border-box}
@@ -124,8 +124,10 @@ textarea:focus{outline:none;border-color:var(--dc,var(--accent))}
 /* ---------- History ---------- */
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
 .cal .h{font-size:.72rem;color:var(--muted);text-align:center}
-.cell{aspect-ratio:1;border-radius:6px;background:var(--line);display:flex;flex-direction:column;overflow:hidden;border:0;padding:0}
-.cell .m,.cell .n{flex:1}
+.cell{aspect-ratio:1;border-radius:6px;background:var(--line);display:flex;flex-direction:column;overflow:hidden;border:0;padding:0;position:relative}
+/* The morning (top) and night (bottom) halves are positioned directly: some iOS versions ignore flexbox inside <button>, which left them with no height */
+.cell .m,.cell .n{position:absolute;left:0;right:0;height:50%}
+.cell .m{top:0} .cell .n{bottom:0}
 .cell .m.on{background:var(--morning)} .cell .n.on{background:var(--night)}
 .cell.future{opacity:.3;cursor:default}
 .cell.today{outline:2px solid var(--accent);outline-offset:1px}
@@ -287,12 +289,13 @@ body.noscroll{overflow:hidden}
 .book{flex:1;max-width:58px;border:0;padding:0;border-radius:5px 5px 2px 2px;overflow:hidden;display:flex;flex-direction:column;position:relative;cursor:pointer;
   background:var(--line);box-shadow:inset -3px 0 0 rgba(0,0,0,.08),inset 3px 0 0 rgba(255,255,255,.18);transition:transform .15s}
 .book:hover{transform:translateY(-3px)}
-.book .b-m,.book .b-n{flex:1;transition:background .2s}
+.book .b-m,.book .b-n{position:absolute;left:0;right:0;height:50%;transition:background .2s}   /* positioned, not flex: see .cell */
+.book .b-m{top:0} .book .b-n{bottom:0}
 .book .b-m.on{background:var(--morning)}
 .book .b-n.on{background:var(--night)}
 .book .b-m.on+.b-n.on{border-top:2px solid rgba(255,255,255,.55)}
-.book:not(.empty)::before{content:"";position:absolute;left:18%;right:18%;top:12%;height:2px;background:rgba(255,255,255,.55);border-radius:1px}
-.book:not(.empty)::after{content:"";position:absolute;left:18%;right:18%;bottom:12%;height:2px;background:rgba(255,255,255,.45);border-radius:1px}
+.book:not(.empty)::before{content:"";position:absolute;z-index:1;left:18%;right:18%;top:12%;height:2px;background:rgba(255,255,255,.55);border-radius:1px}
+.book:not(.empty)::after{content:"";position:absolute;z-index:1;left:18%;right:18%;bottom:12%;height:2px;background:rgba(255,255,255,.45);border-radius:1px}
 .book.empty{background:transparent;border:1.5px dashed var(--line);box-shadow:none;opacity:.9}
 .book.today{outline:2px solid var(--accent);outline-offset:2px}
 .book.today .b-m::after{content:"";position:absolute;top:0;right:22%;width:7px;height:16px;background:var(--accent);clip-path:polygon(0 0,100% 0,100% 100%,50% 75%,0 100%)}
@@ -730,5 +733,19 @@ html.native #about-homescreen{display:none}
 .tip-row{display:grid;gap:8px;margin:4px 0 10px;max-width:420px}
 .tip-row .tip-btn{display:flex;align-items:center;gap:8px;width:100%;text-align:left}
 .tip-row .tip-btn b{margin-left:auto}
+.about-version{text-align:center;margin:18px 0 0;font-size:.75rem;font-weight:300;color:var(--muted);opacity:.5;letter-spacing:.02em}
+.about-version:empty{display:none}
 .about-legal{text-align:center;margin:18px 0 4px}
 .about-legal a{color:inherit}
+.about-version+.about-legal{margin-top:6px}
+
+/* History: entries one day at a time, and daily log trends */
+.pager-view{overflow:hidden;touch-action:pan-y;margin:0 -4px;padding:0 4px}
+.pager-slide{will-change:transform}
+.pager-slide .day-entry{margin-bottom:0}
+.pager-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
+.pager-nav .back:disabled{opacity:.4;cursor:default}
+.log-trends .lt-group+.lt-group{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.log-trends h3{font-size:.95rem;margin:0 0 2px}
+.lt-hint{display:block;font-weight:400;font-size:.75rem}
+@media (max-width:420px){.trend{grid-template-columns:118px 1fr 40px;gap:8px}}

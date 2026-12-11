@@ -137,10 +137,16 @@ In a fresh profile:
 - [ ] The shelf, trends, calendar and day view all show the right days.
 - [ ] Days with only a daily log, only skills, or only a visit still appear.
 - [ ] Badges show only once earned.
+- [ ] **Entries** shows one day at a time, newest first. **← Older** and **Newer →** move a day and turn off at the ends.
+- [ ] On a phone or tablet, swiping right shows an older day and swiping left a newer one. Scrolling up and down still works, and a short swipe springs back.
+- [ ] Tapping a check-in or daily log row in Entries opens it.
+- [ ] Leaving History and coming back starts at the newest day again.
+- [ ] **Daily log trends** appears once there's a daily log. Each measurement with something logged in the last 30 days gets a chart; ones with nothing logged don't show.
 
 ## Downloads
 
-- [ ] **Report for your provider** opens, prints cleanly, and covers the chosen time period.
+- [ ] **Report for my provider (PDF)** covers the chosen time period. On the website the print window opens with the report and **Save as PDF** makes a clean file. In the app the share sheet opens with a PDF that has page breaks between days, not through them.
+- [ ] The report has a **Daily log trends** section when there are daily logs in the period. Sensitive sections and items (safety, urges to hurt yourself, substance use) appear only with **Include sensitive information** on.
 - [ ] **Data file for AI or your provider** downloads one Markdown file. The JSON inside is valid, times are in UTC, and the guide from `data/insights-guide.md` is included.
 - [ ] With **Include my written notes** off, nothing typed is in either download.
 - [ ] Downloading the data file earns **Curious Mind**.
